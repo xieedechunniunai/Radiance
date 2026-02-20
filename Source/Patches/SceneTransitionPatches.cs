@@ -25,6 +25,11 @@ internal static class SceneTransitionPatches
     [HarmonyPatch(typeof(GameManager), "BeginSceneTransition")]
     private static bool InterceptSceneTransition(GameManager.SceneLoadInfo info)
     {
+        if (!Configuration.IsModEnabled)
+        {
+            return true;
+        }
+
         // === 入场拦截 ===
         // TransitionPoint.DoSceneTransition 调用 BeginSceneTransition 时，
         // IsInCustomScene 尚未设置（在 OnSceneChanged 中才激活），

@@ -19,6 +19,9 @@ internal static class FsmFixPatches
     [HarmonyPatch(typeof(PlayMakerFSM), "OnEnable")]
     private static void FixFsmEventHandlersOnEnable(PlayMakerFSM __instance)
     {
+        if (!Configuration.IsModEnabled)
+            return;
+
         if (__instance == null)
             return;
 

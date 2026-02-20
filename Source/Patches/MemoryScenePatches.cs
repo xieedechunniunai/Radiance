@@ -20,6 +20,11 @@ internal static class MemoryScenePatches
     [HarmonyPatch(typeof(GameManager), "IsMemoryScene", new Type[0])]
     private static void ForceMemoryInCustomScene(ref bool __result)
     {
+        if (!Configuration.IsModEnabled)
+        {
+            return;
+        }
+
         if (RadianceSceneManager.IsInCustomScene)
             __result = true;
     }

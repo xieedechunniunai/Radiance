@@ -14,7 +14,7 @@ namespace Radiance.Managers;
 /// Radiance 场景管理器
 /// 负责自定义场景的进入、退出、清理，以及与引擎原生 Memory 场景机制的协作
 /// </summary>
-public class RadianceSceneManager : MonoBehaviour
+public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumblePreventer
 {
     public static RadianceSceneManager? Instance { get; private set; }
 
@@ -135,6 +135,8 @@ public class RadianceSceneManager : MonoBehaviour
             CurrentCustomSceneName = _pendingCustomSceneName;
             _pendingCustomSceneName = null;
 
+            AddWorldRumblePreventer();
+
             Log.Info($"[RadianceSceneManager] 已进入目标场景: {newScene.name}");
             StartCoroutine(OnEnterTargetScene());
             return;
@@ -155,8 +157,30 @@ public class RadianceSceneManager : MonoBehaviour
         }
     }
 
+    bool WorldRumbleManager.IWorldRumblePreventer.AllowRumble => false;
+
+    private void AddWorldRumblePreventer()
+    {
+        var wrm = GameCameras.SilentInstance?.worldRumbleManager;
+        if (wrm != null)
+        {
+            wrm.AddPreventer(this);
+            Log.Info("[RadianceSceneManager] 已添加 WorldRumble 阻止器（GG_Radiance 无怪叫）");
+        }
+    }
+
+    private void RemoveWorldRumblePreventer()
+    {
+        var wrm = GameCameras.SilentInstance?.worldRumbleManager;
+        if (wrm != null)
+        {
+            wrm.RemovePreventer(this);
+        }
+    }
+
     private void ResetState()
     {
+        RemoveWorldRumblePreventer();
         IsInCustomScene = false;
         CurrentCustomSceneName = null;
         _pendingCustomSceneName = null;
@@ -835,6 +859,8 @@ public class RadianceSceneManager : MonoBehaviour
             return;
 
         Log.Info("[RadianceSceneManager] 执行自定义场景清理");
+
+        RemoveWorldRumblePreventer();
 
         // 标记离开自定义场景
         IsInCustomScene = false;

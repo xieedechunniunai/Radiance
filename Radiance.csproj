@@ -53,6 +53,8 @@
   <ItemGroup>
     <!-- 嵌入 AssetBundle 资源 -->
     <EmbeddedResource Include="Asset/radiance.bundle" />
+    <!-- 时钟滴答音效 (原 ImmortalLight) -->
+    <EmbeddedResource Include="Asset/ImmortalLight.Resources.clock.wav" />
   </ItemGroup>
 
   <Target Name="CopyAndPackageMod" AfterTargets="PostBuildEvent">

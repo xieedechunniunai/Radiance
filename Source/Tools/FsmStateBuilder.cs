@@ -231,6 +231,39 @@ public static class FsmStateBuilder
     }
 
     /// <summary>
+    /// 强制修改转换：同时设置 toState 和 toFsmState，确保 PlayMaker 正确跳转。
+    /// 直接查找目标状态并设置引用，不依赖字符串匹配。
+    /// </summary>
+    /// <param name="pmFsm">FSM 实例</param>
+    /// <param name="fromStateName">源状态名</param>
+    /// <param name="eventName">触发事件名</param>
+    /// <param name="targetStateName">目标状态名</param>
+    /// <returns>成功修改返回 1，否则返回 0</returns>
+    public static int ForceSetTransition(PlayMakerFSM pmFsm, string fromStateName, string eventName, string targetStateName)
+    {
+        var fromState = FindState(pmFsm, fromStateName);
+        var targetState = FindState(pmFsm, targetStateName);
+        if (fromState == null || targetState == null || fromState.Transitions == null)
+        {
+            return 0;
+        }
+
+        foreach (var t in fromState.Transitions)
+        {
+            if (t?.FsmEvent?.Name != eventName)
+            {
+                continue;
+            }
+
+            t.toState = targetState.Name;
+            t.toFsmState = targetState;
+            return 1;
+        }
+
+        return 0;
+    }
+
+    /// <summary>
     /// 为状态添加转换（保留现有转换）
     /// </summary>
     /// <param name="state">源状态</param>

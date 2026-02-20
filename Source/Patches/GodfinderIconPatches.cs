@@ -13,6 +13,11 @@ internal static class GodfinderIconPatches
     [HarmonyPatch(typeof(ShowGodfinderIcon), "OnEnter")]
     private static bool SkipShowGodfinderIcon()
     {
+        if (!Configuration.IsModEnabled)
+        {
+            return true;
+        }
+
         return !RadianceSceneManager.IsInCustomScene;
     }
 
@@ -20,6 +25,11 @@ internal static class GodfinderIconPatches
     [HarmonyPatch(typeof(GodfinderIcon), "Show")]
     private static bool SkipHideGodfinderIcon()
     {
+        if (!Configuration.IsModEnabled)
+        {
+            return true;
+        }
+
         return !RadianceSceneManager.IsInCustomScene;
     }
 }
