@@ -69,11 +69,18 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
     /// <summary>
     /// 一代未解析本地化文本 → (中文, 英文/默认) 文本映射
     /// Language.Get() 找不到键时返回 "!!Sheet/Key!!" 格式，以此作为匹配依据
+    /// 永恒之光开启时使用 ImmortalLight 风格标题
     /// </summary>
-    private static readonly Dictionary<string, (string zh, string fallback)> HK1TextMap = new()
+    private static readonly Dictionary<string, (string zh, string fallback)> HK1TextMapVanilla = new()
     {
         { "!!Titles/ABSOLUTE_RADIANCE_MAIN!!", ("无上辐光", "Radiance") },
         { "!!Titles/ABSOLUTE_RADIANCE_SUPER!!", ("", "Absolute") },
+    };
+
+    private static readonly Dictionary<string, (string zh, string fallback)> HK1TextMapImmortalLight = new()
+    {
+        { "!!Titles/ABSOLUTE_RADIANCE_MAIN!!", ("永恒之光", "ImmortalLight") },
+        { "!!Titles/ABSOLUTE_RADIANCE_SUPER!!", ("直面", "Confront") },
     };
 
     private static readonly System.Reflection.BindingFlags PrivateInstanceFlags =
@@ -181,6 +188,8 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
     private void ResetState()
     {
         RemoveWorldRumblePreventer();
+        ShaderCompatibilityService.ResetSession();
+        SkinCompatibilityService.ResetSession();
         IsInCustomScene = false;
         CurrentCustomSceneName = null;
         _pendingCustomSceneName = null;
@@ -452,8 +461,34 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
     /// 手动设置英雄位置和状态，不调用引擎的 SetupSceneRefs/BeginScene/OnNextLevelReady
     /// （调用这些方法会触发 CSM.Start 劫持音频系统等严重副作用）
     /// </summary>
+    private const int RadianceSilkCap = 9;
+
+    /// <summary>
+    /// 进入 Radiance 场景时将丝绸限制为 9 点（超过则移除，与一代挑战一致）。
+    /// 二代 silkMax 可升级至 18，装备 Spool Extender 可再增加，此处统一 cap 到 9。
+    /// </summary>
+    private void CapSilkForRadianceScene()
+    {
+        var pd = PlayerData.instance;
+        if (pd == null || pd.silk <= RadianceSilkCap) return;
+
+        int excess = pd.silk - RadianceSilkCap;
+        pd.TakeSilk(excess);
+        pd.silkParts = 0;
+
+        var silkSpool = GameCameras.instance?.silkSpool;
+        if (silkSpool != null)
+            silkSpool.RefreshSilk();
+    }
+
     private IEnumerator OnEnterTargetScene()
     {
+        ShaderCompatibilityService.ResetSession();
+        SkinCompatibilityService.ResetSession();
+
+        // 0. 将丝绸资源限制为 9 点（超过则移除，与一代挑战一致）
+        CapSilkForRadianceScene();
+
         // 1. 处理不兼容的组件
         HandleProblematicComponents();
 
@@ -491,10 +526,13 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
         // 7.1 修复一代本地化文本（Start() 已运行，覆盖 TMPro 上的未解析文本）
         FixHK1LocalizationTexts();
 
+        // 7.2 兼容性首轮扫描（shader + skin）
+        RunCompatibilityPass("pass1");
+
         RefreshCustomSceneVisualState();
         yield return EnsureCustomSceneAudioState();
 
-        // 7.2 强制应用一次开场相机锁区，避免镜头先锁在玩家身上
+        // 7.3 强制应用一次开场相机锁区，避免镜头先锁在玩家身上
         ForceApplyInitialCameraLocks();
 
         // 8. 淡入场景
@@ -502,8 +540,12 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
 
         yield return new WaitForSeconds(0.5f);
 
+        // 8.1 兼容性二轮扫描（覆盖延迟激活对象）
+        RunCompatibilityPass("pass2");
+
         // 9. 恢复玩家控制
         EnablePlayerControl();
+        StartCoroutine(RunDeferredCompatibilityPass());
 
         // 10. 通知引擎场景入场完成
         // 设置 GameState=PLAYING + hasFinishedEnteringScene=true，
@@ -535,6 +577,24 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
         }
 
         Log.Info("[RadianceSceneManager] 自定义场景设置完成");
+    }
+
+    private IEnumerator RunDeferredCompatibilityPass()
+    {
+        yield return new WaitForSeconds(2f);
+
+        if (!IsInCustomScene)
+        {
+            yield break;
+        }
+
+        RunCompatibilityPass("pass_deferred");
+    }
+
+    private void RunCompatibilityPass(string passTag)
+    {
+        ShaderCompatibilityService.RunForActiveScene(passTag);
+        SkinCompatibilityService.RunForActiveScene(passTag);
     }
 
     /// <summary>
@@ -584,7 +644,8 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
                 if (textProp.GetValue(comp) is not string currentText || string.IsNullOrEmpty(currentText))
                     continue;
 
-                if (!HK1TextMap.TryGetValue(currentText, out var texts))
+                var textMap = Configuration.IsImmortalLightEnabled ? HK1TextMapImmortalLight : HK1TextMapVanilla;
+                if (!textMap.TryGetValue(currentText, out var texts))
                     continue;
 
                 string replacement = isChinese ? texts.zh : texts.fallback;
@@ -860,7 +921,10 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
 
         Log.Info("[RadianceSceneManager] 执行自定义场景清理");
 
+        Radiance.Behaviours.Fixed.RadianceVanillaFixBehavior.RestoreInvincibilityOnExit();
         RemoveWorldRumblePreventer();
+        ShaderCompatibilityService.ResetSession();
+        SkinCompatibilityService.ResetSession();
 
         // 标记离开自定义场景
         IsInCustomScene = false;

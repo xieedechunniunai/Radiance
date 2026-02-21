@@ -1,10 +1,12 @@
 using BepInEx.Logging;
 using System.Reflection;
+using Radiance;
 
 namespace Radiance.Tools;
 
 /// <summary>
-/// 插件日志工具类
+/// 插件日志工具类。
+/// Verbose 仅在启用详细日志时输出；Warn/Error 始终输出。
 /// </summary>
 internal static class Log
 {
@@ -30,24 +32,31 @@ internal static class Log
     /// <summary>
     /// 输出调试日志
     /// </summary>
-    /// <param name="debug">调试信息</param>
     internal static void Debug(object debug) => _logSource?.LogDebug(LogPrefix + debug);
 
     /// <summary>
-    /// 输出信息日志
+    /// 输出信息日志（仅在启用详细日志时输出）
     /// </summary>
-    /// <param name="info">信息内容</param>
-    internal static void Info(object info) => _logSource?.LogInfo(LogPrefix + info);
+    internal static void Info(object info)
+    {
+        if (Configuration.IsInitialized && Configuration.IsCompatDiagnosticsEnabled)
+        {
+            _logSource?.LogInfo(LogPrefix + info);
+        }
+    }
 
     /// <summary>
-    /// 输出警告日志
+    /// 输出始终显示的信息日志（如插件加载、配置保存等关键流程）
     /// </summary>
-    /// <param name="warning">警告内容</param>
+    internal static void InfoAlways(object info) => _logSource?.LogInfo(LogPrefix + info);
+
+    /// <summary>
+    /// 输出警告日志（始终输出）
+    /// </summary>
     internal static void Warn(object warning) => _logSource?.LogWarning(LogPrefix + warning);
 
     /// <summary>
-    /// 输出错误日志
+    /// 输出错误日志（始终输出）
     /// </summary>
-    /// <param name="error">错误内容</param>
     internal static void Error(object error) => _logSource?.LogError(LogPrefix + error);
 }

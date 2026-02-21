@@ -1,4 +1,4 @@
-﻿using BepInEx;
+using BepInEx;
 using System;
 using HarmonyLib;
 using Radiance.Managers;
@@ -29,6 +29,8 @@ public partial class RadiancePlugin : BaseUnityPlugin
         _harmony.PatchAll(typeof(RadiancePatches));
         _harmony.PatchAll(typeof(MemoryScenePatches));
         _harmony.PatchAll(typeof(SceneTransitionPatches));
+        _harmony.PatchAll(typeof(Tk2dCollectionPatches));
+        _harmony.PatchAll(typeof(RadiantOrbFixPatches));
         Log.Info("Harmony patches applied");
 
         Configuration.EnableMod.SettingChanged += OnRuntimeFeatureSettingChanged;
@@ -37,7 +39,7 @@ public partial class RadiancePlugin : BaseUnityPlugin
 
         SceneManager.activeSceneChanged += OnSceneChange;
 
-        Log.Info($"Plugin {Name} ({Id}) has loaded!");
+        Log.InfoAlways($"Plugin {Name} ({Id}) has loaded!");
     }
 
     private void OnRuntimeFeatureSettingChanged(object sender, EventArgs e)

@@ -1,4 +1,4 @@
-﻿using BepInEx.Configuration;
+using BepInEx.Configuration;
 
 namespace Radiance;
 
@@ -21,9 +21,24 @@ internal static class Configuration
     // Button 4: fix vanilla Radiance
     public static ConfigEntry<bool> EnableVanillaRadianceFix { get; private set; } = null!;
 
+    // Compatibility: shader remap pass (disable = use original HK1 shaders, may break on Mac)
+    public static ConfigEntry<bool> EnableShaderCompatFix { get; private set; } = null!;
+
+    // Compatibility: namespace tk2d collection names in GG_Radiance (for Patchwork skin mod)
+    public static ConfigEntry<bool> EnableCollectionNamespace { get; private set; } = null!;
+
+    // Compatibility: enable verbose compatibility diagnostics
+    public static ConfigEntry<bool> EnableCompatDiagnostics { get; private set; } = null!;
+
+    // UI: config panel toggle key
+    public static ConfigEntry<string> ConfigPanelKey { get; private set; } = null!;
+
     public static bool IsModEnabled => IsInitialized && EnableMod.Value;
     public static bool IsImmortalLightEnabled => IsModEnabled && EnableImmortalLight.Value;
     public static bool IsVanillaRadianceFixEnabled => IsModEnabled && EnableVanillaRadianceFix.Value;
+    public static bool IsShaderCompatEnabled => IsModEnabled && EnableShaderCompatFix.Value;
+    public static bool IsCollectionNamespaceEnabled => IsModEnabled && EnableCollectionNamespace.Value;
+    public static bool IsCompatDiagnosticsEnabled => IsModEnabled && EnableCompatDiagnostics.Value;
 
     public static void Init(ConfigFile config)
     {
@@ -36,28 +51,56 @@ internal static class Configuration
             "General",
             "EnableMod",
             true,
-            "Master switch for this mod."
+            "[EN] Master switch: enable or disable the entire Radiance mod.\n[中] 模组总开关：启用或禁用整个 Radiance 模组。"
         );
 
         EnableImmortalLight = config.Bind(
             "Features",
             "EnableImmortalLight",
-            true,
-            "Enable ImmortalLight content (Belltown entry and custom GG_Radiance flow)."
+            false,
+            "[EN] Enable ImmortalLight content: Belltown entry point and custom GG_Radiance story flow.\n[中] 永恒之光内容：从 Belltown 进入入口及自定义剧情流程。"
         );
 
         EnableVanillaRadianceFix = config.Bind(
             "Features",
             "EnableVanillaRadianceFix",
             true,
-            "Enable compatibility fixes for vanilla Absolute Radiance."
+            "[EN] Fix vanilla Absolute Radiance bugs: orphan orb damage after dissipate, getting hit during Death Ready→Final Impact transition.\n[中] 修复原版无上辐光 bug：Orb 消散后仍造成伤害、Death Ready 到 Final Impact 过渡期受伤等。"
+        );
+
+        EnableShaderCompatFix = config.Bind(
+            "Compatibility",
+            "EnableShaderCompatFix",
+            true,
+            "[EN] Runtime shader compatibility for HK1 assets. Disable to use original shaders (may break on Mac).\n[中] HK1 资源的运行时 shader 兼容。关闭则使用原版 shader（Mac 可能失效）。"
+        );
+
+        EnableCollectionNamespace = config.Bind(
+            "Compatibility",
+            "EnableCollectionNamespace",
+            true,
+            "[EN] Rename tk2d collections with (HK1) suffix for Patchwork skin mod compatibility.\n[中] 为 tk2d 图集添加 (HK1) 后缀，以兼容 Patchwork 皮肤 mod。"
+        );
+
+        EnableCompatDiagnostics = config.Bind(
+            "Compatibility",
+            "EnableCompatDiagnostics",
+            false,
+            "[EN] Emit verbose logs for shader and skin compatibility (for debugging).\n[中] 输出 shader/皮肤兼容相关的详细日志（用于调试）。"
+        );
+
+        ConfigPanelKey = config.Bind(
+            "UI",
+            "ConfigPanelKey",
+            "F6",
+            "[EN] Hotkey to open/close the in-game config panel.\n[中] 打开/关闭配置面板的快捷键。"
         );
 
         UseEnglish = config.Bind(
             "UI",
             "UseEnglish",
             false,
-            "Use English in the in-game config panel."
+            "[EN] Use English in the in-game config panel.\n[中] 配置面板使用英文显示。"
         );
 
         IsInitialized = true;
@@ -74,6 +117,22 @@ internal static class Configuration
         UseEnglish.Value = (bool)UseEnglish.DefaultValue;
         EnableImmortalLight.Value = (bool)EnableImmortalLight.DefaultValue;
         EnableVanillaRadianceFix.Value = (bool)EnableVanillaRadianceFix.DefaultValue;
+        EnableShaderCompatFix.Value = (bool)EnableShaderCompatFix.DefaultValue;
+        EnableCollectionNamespace.Value = (bool)EnableCollectionNamespace.DefaultValue;
+        EnableCompatDiagnostics.Value = (bool)EnableCompatDiagnostics.DefaultValue;
+        ConfigPanelKey.Value = (string)ConfigPanelKey.DefaultValue;
+    }
+
+    /// <summary>
+    /// 解析配置面板快捷键，解析失败返回 KeyCode.F6
+    /// </summary>
+    public static UnityEngine.KeyCode GetConfigPanelKeyCode()
+    {
+        if (!IsInitialized || string.IsNullOrWhiteSpace(ConfigPanelKey.Value))
+            return UnityEngine.KeyCode.F6;
+        if (System.Enum.TryParse<UnityEngine.KeyCode>(ConfigPanelKey.Value.Trim(), true, out var key))
+            return key;
+        return UnityEngine.KeyCode.F6;
     }
 }
 

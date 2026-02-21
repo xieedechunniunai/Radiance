@@ -145,11 +145,11 @@ internal static class RadiancePatches
     {
         if (Configuration.IsModEnabled && Configuration.EnableVanillaRadianceFix.Value)
         {
-            MountBehaviour<RadianceVanillaFixPlaceholderBehavior>(fsm, b => b.Initialize(fsm));
+            MountBehaviour<RadianceVanillaFixBehavior>(fsm, b => b.Initialize(fsm));
             return;
         }
 
-        UnmountBehaviour<RadianceVanillaFixPlaceholderBehavior>(fsm);
+        UnmountBehaviour<RadianceVanillaFixBehavior>(fsm);
     }
 
     /// <summary>
