@@ -17,6 +17,12 @@ namespace Radiance.Managers;
 public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumblePreventer
 {
     public static RadianceSceneManager? Instance { get; private set; }
+    internal static RadianceChallenge? Challenge { get; private set; }
+    private TransitionPoint? _door;
+    private GameObject? _decor;
+    private readonly List<Renderer> _hiddenRenderers = new();
+    private bool _returning;
+
 
     // === 公开状态 ===
 
@@ -54,9 +60,6 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
 
     // 等待进入的自定义场景名称（在 OnSceneChanged 中检测到达后激活）
     private string? _pendingCustomSceneName;
-
-    // 缓存被禁用的 TransitionPoint
-    private readonly List<TransitionPoint> _disabledTransitionPoints = new();
 
     /// <summary>
     /// 需要在 DontDestroyOnLoad 场景中禁用渲染的对象路径
@@ -118,50 +121,56 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
 
     private void OnDestroy()
     {
+        if (Instance != this) return;
         SceneManager.activeSceneChanged -= OnSceneChanged;
+        ResetState();
         Instance = null;
     }
 
     private void OnSceneChanged(Scene oldScene, Scene newScene)
     {
-        // 返回主菜单时重置所有状态
-        if (newScene.name == "Menu_Title" || newScene.name == "Quit_To_Menu")
+        if (newScene.name is "Menu_Title" or "Quit_To_Menu")
         {
+            // 返回菜单时由 LoadedFromMenu 消费原版快照，绝不写入下一份存档。
             ResetState();
             return;
         }
 
-        // 检测是否已到达待进入的自定义场景
-        if (
-            !string.IsNullOrEmpty(_pendingCustomSceneName)
-            && !string.IsNullOrEmpty(_targetSceneName)
-            && newScene.name == _targetSceneName
-        )
+        if (!string.IsNullOrEmpty(_pendingCustomSceneName) && newScene.name == _targetSceneName)
         {
             IsInCustomScene = true;
             CurrentCustomSceneName = _pendingCustomSceneName;
             _pendingCustomSceneName = null;
-
             AddWorldRumblePreventer();
-
-            Log.Info($"[RadianceSceneManager] 已进入目标场景: {newScene.name}");
+            Log.Info($"[Radiance] 已进入 {newScene.name}");
             StartCoroutine(OnEnterTargetScene());
             return;
         }
 
-        // 检测是否已返回原场景
-        // 不禁用 TransitionPoint —— 引擎的 EnterScene 入场动画会正确处理碰撞
-        if (_hasSavedReturnInfo && newScene.name == _returnSceneName && !IsInCustomScene)
+        // 正常击破回钟心镇，死亡会按原版规则回任意长椅。两种离场都要收尾。
+        if ((oldScene.name == RadianceChallenge.Room && Challenge != null) || IsInCustomScene)
         {
-            Log.Info($"[RadianceSceneManager] 返回原场景: {newScene.name}");
-            StartCoroutine(OnReturnToOriginalScene());
+            StopAllCoroutines();
+            CleanupCustomScene();
+            var previous = Challenge;
+            previous?.RestoreDoorFlags();
+            Challenge = null;
+            _pendingCustomSceneName = null;
+            _targetSceneName = "";
+            _returning = true;
+            StartCoroutine(OnReturnToOriginalScene(previous, newScene));
         }
-
-        // 在 Belltown 场景中创建传送点（首次进入或从自定义场景返回均会触发）
-        if (newScene.name == "Belltown")
+        else if (Challenge != null)
         {
-            CreateBelltownTransitionPoint();
+            // 开门期间被另一场景转换打断，丢弃尚未入场的请求。
+            StopAllCoroutines();
+            Challenge.RestoreDoorFlags();
+            Challenge = null;
+            _pendingCustomSceneName = null;
+            _targetSceneName = "";
+            _hasSavedReturnInfo = false;
         }
+        if (newScene.name == "Belltown") RefreshEntrance();
     }
 
     bool WorldRumbleManager.IWorldRumblePreventer.AllowRumble => false;
@@ -187,6 +196,12 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
 
     private void ResetState()
     {
+        StopAllCoroutines();
+        CleanupCustomScene();
+        Challenge?.RestoreDoorFlags();
+        Challenge = null;
+        _returning = false;
+        _targetSceneName = "";
         RemoveWorldRumblePreventer();
         ShaderCompatibilityService.ResetSession();
         SkinCompatibilityService.ResetSession();
@@ -194,7 +209,6 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
         CurrentCustomSceneName = null;
         _pendingCustomSceneName = null;
         _hasSavedReturnInfo = false;
-        _disabledTransitionPoints.Clear();
         Log.Info("[RadianceSceneManager] 状态已重置");
     }
 
@@ -206,6 +220,24 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
     /// 在 Belltown 场景中动态创建传送点（isADoor=true 的 TransitionPoint）
     /// 玩家走入触发区后出现交互提示，按键确认后通过 EnterDoorSequence 进入 GG_Radiance
     /// </summary>
+    internal void RefreshEntrance()
+    {
+        if (SceneManager.GetActiveScene().name != "Belltown" || Challenge != null) return;
+        // 返回时 door_radiance 仍是原版找落点用的门，落地后再应用总开关。
+        bool active = Configuration.AllowEntry || _returning;
+        if (_door == null && active) CreateBelltownTransitionPoint();
+        if (_door != null && _door.gameObject.activeSelf != active) _door.gameObject.SetActive(active);
+        if (_decor != null) _decor.SetActive(active);
+    }
+
+    private void CaptureDoorState()
+    {
+        // EnterDoorSequence 在发出 OnDoorEnter 后才设置 disablePause 和 isInvincible。
+        var player = PlayerData.instance;
+        if (player != null && Challenge == null)
+            Challenge = new RadianceChallenge(player);
+    }
+
     private void CreateBelltownTransitionPoint()
     {
         // 先关闭 GameObject，防止 AddComponent<TransitionPoint> 时 Awake 立即执行
@@ -221,6 +253,7 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
 
         // 添加 TransitionPoint 组件（Awake 尚未执行）
         var tp = go.AddComponent<TransitionPoint>();
+        _door = tp;
 
         // 设置关键字段
         tp.isADoor = true;                  // 启用交互提示，玩家需按键确认
@@ -228,7 +261,7 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
         tp.entryPoint = "door_radiance";    // 非空即可，保证 DoSceneTransition 不跳过
         tp.nonHazardGate = true;            // 不需要 HazardRespawnMarker
         tp.OnDoorEnter = new UnityEngine.Events.UnityEvent(); // 防止 EnterDoorSequence 中 NRE
-        tp.interactLabel = InteractableBase.PromptLabels.Challenge;
+        tp.OnDoorEnter.AddListener(CaptureDoorState);
         // skipSceneMapCheck 是 private 字段，必须通过反射设置
         // 如果不跳过，DoSceneTransition 会因 GG_Radiance 不在 SceneTeleportMap 中而回退到当前场景
         var skipField = typeof(TransitionPoint).GetField(
@@ -243,8 +276,10 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
         // 激活：此时 Awake 运行，isADoor=true → EnableInteractableFields()=true → 交互系统激活
         go.SetActive(true);
 
-        Log.Info("[RadianceSceneManager] 已在 Belltown 创建传送点 door_radiance");
-        tp.interactLabel = InteractableBase.PromptLabels.Challenge;
+        // InteractableBase.Awake 会把旧字段默认的 Speak 写回枚举。等这一步结束后再设置，
+        // 保留游戏的 PromptMarker 本地化，其他门的提示不受影响。
+        tp.InteractLabel = InteractableBase.PromptLabels.Challenge;
+        Log.Info($"[RadianceSceneManager] 已创建 door_radiance，交互提示 {tp.InteractLabelDisplay}");
         // 在传送点旁放置一个房屋背景作为视觉标识
         SetupBelltownTransitionDecor();
     }
@@ -267,6 +302,7 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
 
         // 克隆并放置到传送点附近
         var decor = Instantiate(sourceObj);
+        _decor = decor;
         decor.name = "radiance_transition_decor";
         decor.transform.SetParent(null);
         decor.transform.position = new Vector3(50.0918f, 42.4555f, 0.1f);
@@ -300,156 +336,68 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
             return;
         }
 
-        StartCoroutine(EnterCustomSceneRoutine(customSceneName, spawnPosition, targetSceneName));
-    }
-
-    private IEnumerator EnterCustomSceneRoutine(
-        string customSceneName,
-        Vector3 spawnPosition,
-        string targetSceneName
-    )
-    {
-        Log.Info($"[RadianceSceneManager] 开始进入自定义场景: {customSceneName}");
-
-        var hero = HeroController.instance;
-        if (hero == null || GameManager._instance == null)
+        if (!Configuration.AllowEntry || Challenge != null || HeroController.instance == null) return;
+        if (!string.IsNullOrEmpty(targetSceneName) && targetSceneName != RadianceChallenge.Room)
         {
-            Log.Error("[RadianceSceneManager] HeroController 或 GameManager 为空");
-            yield break;
-        }
-
-        _targetSceneName = string.IsNullOrEmpty(targetSceneName) ? "GG_Radiance" : targetSceneName;
-
-        // 保存返回信息（仅场景名+坐标）
-        SaveReturnInfo();
-
-        // 禁用玩家操作 + 播放进入动画
-        DisablePlayerControl();
-        yield return PlayEnterAnimation(hero);
-
-        // 标记为"等待进入"（OnSceneChanged 检测到达后才设置 IsInCustomScene）
-        _pendingCustomSceneName = customSceneName;
-
-        // 根据目标场景选择加载方式
-        if (_targetSceneName == "GG_Radiance")
-        {
-            // GG_Radiance 通过 AssetBundle 直接 Single 加载
-            var assetManager = GetComponent<AssetManager>();
-            if (assetManager == null)
-            {
-                Log.Error("[RadianceSceneManager] AssetManager 未找到");
-                _pendingCustomSceneName = null;
-                EnablePlayerControl();
-                yield break;
-            }
-
-            // 淡出画面
-            try
-            {
-                GameManager._instance?.screenFader_fsm?.SendEvent("SCENE FADE OUT");
-            }
-            catch
-            {
-                // 忽略淡出失败
-            }
-
-            // 等待淡出动画完成后再加载场景，避免可见的场景切换
-            yield return new WaitForSeconds(0.5f);
-
-            yield return assetManager.LoadRadianceSceneSingleAsync();
-            Log.Info("[RadianceSceneManager] 加载 GG_Radiance 成功");
-        }
-        else
-        {
-            // 其他场景通过引擎标准转换
-            try
-            {
-                GameManager._instance.BeginSceneTransition(
-                    new GameManager.SceneLoadInfo
-                    {
-                        SceneName = _targetSceneName,
-                        EntryGateName = "",
-                        HeroLeaveDirection = GatePosition.unknown,
-                        EntryDelay = 0f,
-                        WaitForSceneTransitionCameraFade = true,
-                        Visualization = GameManager.SceneLoadVisualizations.Default,
-                        AlwaysUnloadUnusedAssets = false,
-                    }
-                );
-
-                Log.Info($"[RadianceSceneManager] 传送到: {_targetSceneName}");
-            }
-            catch (Exception ex)
-            {
-                Log.Error($"[RadianceSceneManager] 传送失败: {ex.Message}");
-                _pendingCustomSceneName = null;
-                _targetSceneName = "";
-                EnablePlayerControl();
-            }
-        }
-    }
-
-    /// <summary>
-    /// 由 SceneTransitionPatches prefix 调用：TransitionPoint 的 EnterDoorSequence 已完成
-    /// 控制禁用、门动画和屏幕淡出，此方法仅需保存返回信息并启动 AssetBundle 加载
-    /// </summary>
-    public void EnterViaTransitionPoint()
-    {
-        if (IsInCustomScene || !string.IsNullOrEmpty(_pendingCustomSceneName))
-        {
-            Log.Warn("[RadianceSceneManager] 已在自定义场景中或正在进入");
+            Log.Warn($"[Radiance] 无法加载非辐光场景 {targetSceneName}");
             return;
         }
-
-        // 保存返回信息
-        SaveReturnInfo();
-
-        // 设置目标和待进入标记
-        _targetSceneName = "GG_Radiance";
-        _pendingCustomSceneName = "GG_Radiance";
-
-        // 启动 AssetBundle 加载（TransitionPoint 已处理淡出，无需重复）
-        StartCoroutine(LoadFromTransitionPointRoutine());
+        CaptureDoorState();
+        StartCoroutine(LoadChallenge(playAnimation: true));
     }
 
-    /// <summary>
-    /// TransitionPoint 触发的 AssetBundle 加载协程
-    /// 不含控制禁用和动画播放（TransitionPoint.EnterDoorSequence 已处理）
-    /// </summary>
-    private IEnumerator LoadFromTransitionPointRoutine()
+    public void EnterViaTransitionPoint()
     {
-        var assetManager = GetComponent<AssetManager>();
-        if (assetManager == null)
+        if (IsInCustomScene || _pendingCustomSceneName != null) return;
+        if (Challenge == null) CaptureDoorState();
+        StartCoroutine(LoadChallenge(playAnimation: false));
+    }
+
+    private IEnumerator LoadChallenge(bool playAnimation)
+    {
+        var session = Challenge;
+        var hero = HeroController.instance;
+        var assets = GetComponent<AssetManager>();
+        var pd = PlayerData.instance;
+        if (session == null || !session.IsCurrentPlayer || pd == null ||
+            pd.permadeathMode == PermadeathModes.Dead || pd.HasStoredMemoryState ||
+            assets == null || hero == null || hero.cState.dead || GameManager.instance == null)
         {
-            Log.Error("[RadianceSceneManager] AssetManager 未找到");
-            _pendingCustomSceneName = null;
-            _targetSceneName = "";
-            EnablePlayerControl();
+            AbortEntry("玩家、记忆快照或资源管理器状态异常");
             yield break;
         }
-
-        // 等待资源预加载完成（通常已在启动时完成）
-        if (!assetManager.IsPreloaded)
+        SaveReturnInfo();
+        _pendingCustomSceneName = _targetSceneName = RadianceChallenge.Room;
+        if (playAnimation)
         {
-            Log.Info("[RadianceSceneManager] 等待资源预加载...");
-            while (assetManager != null && !assetManager.IsPreloaded)
-            {
-                yield return null;
-            }
-
-            if (assetManager == null)
-            {
-                Log.Error("[RadianceSceneManager] AssetManager 在等待预加载期间被销毁");
-                _pendingCustomSceneName = null;
-                _targetSceneName = "";
-                EnablePlayerControl();
-                yield break;
-            }
+            DisablePlayerControl();
+            yield return PlayEnterAnimation(hero);
+            GameManager.instance.screenFader_fsm?.SendEvent("SCENE FADE OUT");
+            yield return new WaitForSecondsRealtime(0.5f);
         }
 
-        // TransitionPoint.EnterDoorSequence 已执行淡出并等待了 0.5s，直接加载
-        yield return assetManager.LoadRadianceSceneSingleAsync();
-        Log.Info("[RadianceSceneManager] TransitionPoint 触发: GG_Radiance 加载成功");
+        yield return assets.LoadRadianceSceneSingleAsync();
+        if (Challenge == session && _pendingCustomSceneName != null &&
+            SceneManager.GetActiveScene().name != RadianceChallenge.Room)
+            AbortEntry("资源加载失败或等待超时");
+    }
+
+    private void AbortEntry(string reason)
+    {
+        Log.Error($"[Radiance] 取消进入挑战。{reason}");
+        Challenge?.RestoreDoorFlags();
+        Challenge = null;
+        _pendingCustomSceneName = null;
+        _targetSceneName = "";
+        _hasSavedReturnInfo = false;
+        FadeSceneIn();
+        EnablePlayerControl();
+        // 原版 TransitionPoint 已被 Deactivate，重建一扇能再次互动的门。
+        if (_door != null) Destroy(_door.gameObject);
+        if (_decor != null) Destroy(_decor);
+        _door = null;
+        _decor = null;
+        RefreshEntrance();
     }
 
     #endregion
@@ -486,29 +434,29 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
         ShaderCompatibilityService.ResetSession();
         SkinCompatibilityService.ResetSession();
 
-        // 0. 将丝绸资源限制为 9 点（超过则移除，与一代挑战一致）
-        CapSilkForRadianceScene();
-
-        // 1. 处理不兼容的组件
-        HandleProblematicComponents();
-
-        // 2. 将一代 AudioSource 的 MixerGroup 替换为二代同名 Group
-        RemapAudioMixerGroups();
-
-        // 3. 创建最小化 CustomSceneManager（mapZone=MEMORY）
+        // 先建立记忆区域和原版快照，任何挑战内修改都必须排在后面。
         CreateMinimalSceneManager();
+        if (Challenge?.RecordMemory() != true)
+        {
+            Log.Error("[Radiance] 记忆快照未就绪，终止挑战。");
+            Challenge?.RestoreDoorFlags();
+            ExitCustomScene();
+            yield break;
+        }
+        CapSilkForRadianceScene();
+        HandleProblematicComponents();
+        RemapAudioMixerGroups();
         RefreshCustomSceneVisualState();
-
-        // 3.5 保存 PreMemoryState（进入 MEMORY 区域时的物品/状态快照）
-        // 退出时引擎的 EnteredNewMapZone 检测到 previousMapZone=MEMORY → 自动恢复
-        SavePreMemoryState();
 
         // 4. 禁用 door_dreamEnter 的交互功能（防止玩家误触触发传送）
         //    isInactive=true 仅影响 EnableInteractableFields 的返回值，
         //    但 Awake 中已经根据旧值决定了激活状态，所以必须手动调用 Deactivate
-        var existingTP = FindAnyObjectByType<TransitionPoint>();
-        if (existingTP != null)
+        foreach (var existingTP in FindObjectsByType<TransitionPoint>(FindObjectsSortMode.None))
         {
+            if (existingTP.gameObject.scene != SceneManager.GetActiveScene() ||
+                existingTP.gameObject.name != "door_dreamEnter") continue;
+            // 通过 AssetBundle 进入时没有经过原版转场，不能继续沿用钟心镇上一个门名。
+            GameManager.instance.entryGateName = existingTP.gameObject.name;
             existingTP.isInactive = true;
             existingTP.Deactivate(false); // 设置 IsDisabled=true 并从 InteractManager 移除
             Log.Info($"[RadianceSceneManager] 已禁用 TransitionPoint 交互: {existingTP.gameObject.name}");
@@ -559,22 +507,8 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
             Log.Warn($"[RadianceSceneManager] FinishedEnteringScene 失败: {ex.Message}");
         }
 
-        // 11. 重置 TransitionPoint.EnterDoorSequence 设置的 PlayerData 状态
-        // disablePause=true 会阻止暂停菜单，isInvincible=true 会阻止玩家受伤
-        // Y 键调试入口不会设置这些值，但 TransitionPoint 入口会，统一在此重置
-        try
-        {
-            var pd = PlayerData.instance;
-            if (pd != null)
-            {
-                pd.disablePause = false;
-                pd.isInvincible = false;
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.Warn($"[RadianceSceneManager] 重置 PlayerData 状态失败: {ex.Message}");
-        }
+        // 11. 只还原开门前的状态，不能清掉其他模组持有的无敌。
+        Challenge?.RestoreDoorFlags();
 
         Log.Info("[RadianceSceneManager] 自定义场景设置完成");
     }
@@ -782,7 +716,7 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
             // 已有则直接修改 mapZone
             existingSm.mapZone = MapZone.MEMORY;
             existingSm.sceneType = SceneType.GAMEPLAY;
-            gm.sm = existingSm;
+            BindSceneManager(gm, existingSm);
             Log.Info("[RadianceSceneManager] 使用场景内已有的 CustomSceneManager，已设置为 MEMORY");
             return;
         }
@@ -825,15 +759,26 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
         sm.sceneType = SceneType.GAMEPLAY;
 
         // 赋值给 GameManager
-        gm.sm = sm;
 
         // 移动到当前活跃场景
         SceneManager.MoveGameObjectToScene(smObj, SceneManager.GetActiveScene());
 
         // 激活：此时 Awake 才会运行，序列化字段已就绪
         smObj.SetActive(true);
+        BindSceneManager(gm, sm);
 
         Log.Info("[RadianceSceneManager] 已创建最小化 CustomSceneManager (mapZone=MEMORY)");
+    }
+
+    private static void BindSceneManager(GameManager gm, CustomSceneManager manager)
+    {
+        // 动态创建的组件没有场景序列化数据。第三幕的粒子控制器会直接读取 IsEnabled。
+        manager.act3ParticlesOverride ??= new CustomSceneManager.OverrideBoolFriendly();
+        // 引擎按标签查找 SceneManager，并同步 MapZone 缓存。直接写 sm 会跳过缓存更新。
+        if (gm.sm != manager)
+            HarmonyLib.AccessTools.Method(typeof(GameManager), "FindSceneManager")?.Invoke(gm, null);
+        if (gm.sm != manager)
+            Log.Error("[Radiance] 当前区域管理器未绑定，保留死亡及离场保护。");
     }
 
     private void RefreshCustomSceneVisualState()
@@ -919,6 +864,8 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
         if (!IsInCustomScene)
             return;
 
+        // 防止延迟的入场初始化在死亡、退出或切场后再次改写控制和镜头。
+        StopAllCoroutines();
         Log.Info("[RadianceSceneManager] 执行自定义场景清理");
 
         Radiance.Behaviours.Fixed.RadianceVanillaFixBehavior.RestoreInvincibilityOnExit();
@@ -996,34 +943,21 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
     /// - 死亡退出：RespawningHero=true → hero.Respawn 完整重生流程
     /// 我们只需清理 MOD 内部标志
     /// </summary>
-    private IEnumerator OnReturnToOriginalScene()
+    private IEnumerator OnReturnToOriginalScene(RadianceChallenge? previous, Scene destination)
     {
-        // 等待引擎完成入场流程
-        var gm = GameManager._instance;
-        if (gm != null)
-        {
-            float timeout = 5f;
-            while (!gm.hasFinishedEnteringScene && timeout > 0f)
-            {
-                timeout -= Time.deltaTime;
-                yield return null;
-            }
-        }
-
-        // 恢复 HUD（血条、资源条等）
-        try
-        {
-            GameCameras.instance?.HUDIn();
-        }
-        catch (Exception ex)
-        {
-            Log.Warn($"[RadianceSceneManager] HUDIn 失败: {ex.Message}");
-        }
-
-        // 清除返回信息
+        // activeSceneChanged 早于 GameManager.EnteredNewMapZone，要等本体先消费快照。
+        yield return null;
+        float deadline = Time.realtimeSinceStartup + 8f;
+        var gm = GameManager.instance;
+        while (gm != null && !gm.HasFinishedEnteringScene && Time.realtimeSinceStartup < deadline &&
+               SceneManager.GetActiveScene() == destination) yield return null;
         _hasSavedReturnInfo = false;
-
-        Log.Info("[RadianceSceneManager] 已返回原场景");
+        _returning = false;
+        if (SceneManager.GetActiveScene() != destination || Challenge != null) yield break;
+        previous?.FinishReturn();
+        if (GameCameras.instance != null) GameCameras.instance.HUDIn();
+        RefreshEntrance();
+        Log.Info($"[Radiance] 已离场，实际落点 {destination.name}");
     }
 
     #endregion
@@ -1075,31 +1009,13 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
         var hero = HeroController.instance;
         if (hero != null)
         {
-            _returnPosition = hero.transform.position;
+            _returnPosition = hero.gameObject.transform.position;
         }
 
         _hasSavedReturnInfo = true;
         Log.Info($"[RadianceSceneManager] 保存返回信息: {_returnSceneName} at {_returnPosition}");
     }
 
-
-    private void SavePreMemoryState()
-    {
-        var hero = HeroController.instance;
-        var pd = PlayerData.instance;
-        if (hero == null || pd == null)
-            return;
-
-        if (!pd.HasStoredMemoryState)
-        {
-            pd.PreMemoryState = HeroItemsState.Record(hero);
-            pd.HasStoredMemoryState = true;
-            pd.CaptureToolAmountsOverride();
-            EventRegister.SendEvent("END FOLLOWERS INSTANT");
-            hero.MaxHealthKeepBlue();
-            Log.Info("[RadianceSceneManager] 已保存 PreMemoryState");
-        }
-    }
 
     private void DisablePlayerControl()
     {
@@ -1190,7 +1106,7 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
             return;
         }
 
-        var heroPosition = (Vector2)hero.transform.position;
+        var heroPosition = (Vector2)hero.gameObject.transform.position;
         var lockAreas = FindObjectsByType<CameraLockArea>(
             FindObjectsInactive.Exclude,
             FindObjectsSortMode.None
@@ -1220,33 +1136,22 @@ public class RadianceSceneManager : MonoBehaviour, WorldRumbleManager.IWorldRumb
         }
     }
 
-    private void SetRendererEnabled(string path, bool enabled)
-    {
-        var obj = GameObject.Find(path);
-        if (obj == null)
-            return;
-
-        var renderer = obj.GetComponent<Renderer>();
-        if (renderer != null)
-        {
-            renderer.enabled = enabled;
-        }
-    }
-
     private void DisableInterferingRenderers()
     {
         foreach (var path in GlobalRenderersToDisable)
         {
-            SetRendererEnabled(path, false);
+            var renderer = GameObject.Find(path)?.GetComponent<Renderer>();
+            if (renderer == null || !renderer.enabled) continue;
+            _hiddenRenderers.Add(renderer);
+            renderer.enabled = false;
         }
     }
 
     private void EnableInterferingRenderers()
     {
-        foreach (var path in GlobalRenderersToDisable)
-        {
-            SetRendererEnabled(path, true);
-        }
+        foreach (var renderer in _hiddenRenderers)
+            if (renderer != null) renderer.enabled = true;
+        _hiddenRenderers.Clear();
     }
 
     #endregion

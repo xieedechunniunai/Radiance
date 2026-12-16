@@ -28,17 +28,16 @@
     <PackageReference Include="BepInEx.Analyzers" Version="1.0.8" PrivateAssets="all" />
     <PackageReference Include="BepInEx.Core" Version="5.4.21" />
     <PackageReference Include="HarmonyX" Version="2.9.0" />
-    <PackageReference Include="Harmonize" Version="1.0.3" />
     <PackageReference Include="Hamunii.BepInEx.AutoPlugin" Version="2.0.1" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Unity.Analyzers" Version="1.25.0" PrivateAssets="all" />
     <PackageReference
       Include="UnityEngine.Modules"
-      Version="6000.0.50"
+      Version="6000.0.61"
       IncludeAssets="compile"
     />
     <PackageReference
       Include="Silksong.GameLibs"
-      Version="*-*"
+      Version="1.2.0-silksong1.0.30000"
       PrivateAssets="all"
 
     />
@@ -57,7 +56,7 @@
     <EmbeddedResource Include="Asset/ImmortalLight.Resources.clock.wav" />
   </ItemGroup>
 
-  <Target Name="CopyAndPackageMod" AfterTargets="PostBuildEvent">
+  <Target Name="CopyAndPackageMod" AfterTargets="PostBuildEvent" Condition="'$(SkipPackaging)' != 'true'">
     <ItemGroup>
       <Binaries Include="$(TargetPath)" LocalDir="/" PackDir="/" />
       <Binaries Include="$(TargetDir)/$(TargetName).pdb" LocalDir="/" PackDir="/" />
@@ -69,7 +68,7 @@
     <!-- Local install -->
     <Copy
       SourceFiles="@(Binaries)"
-      DestinationFolder="$(SilksongPluginsFolder)/xieedechunniunai-$(AssemblyTitle)/%(Binaries.LocalDir)"
+      DestinationFolder="$(SilksongPluginsFolder)/chunniunai-$(AssemblyTitle)/%(Binaries.LocalDir)"
       Condition="'$(SilksongPluginsFolder)' != '' And Exists('$(SilksongPluginsFolder)')"
     />
 
@@ -77,8 +76,8 @@
     <RemoveDir Directories="$(ThunderstoreDir)/temp;$(ThunderstoreDir)/dist" />
     <MakeDir Directories="$(ThunderstoreDir)/temp" />
     <Copy
-      SourceFiles="@(Binaries)"
-      DestinationFolder="$(ThunderstoreDir)/temp/%(Binaries.PackDir)"
+      SourceFiles="$(TargetPath)"
+      DestinationFolder="$(ThunderstoreDir)/temp/"
     />
     <Exec Command="dotnet tool restore" />
     <Exec
@@ -86,5 +85,17 @@
       StandardOutputImportance="High"
       StandardErrorImportance="High"
     />
+  </Target>
+
+  <!-- 单独生成手动安装包，避免 Thunderstore 上传流程匹配到多个 ZIP。 -->
+  <Target Name="PackageNexusMods" AfterTargets="Build" Condition="'$(Configuration)' == 'Release' And '$(SkipPackaging)' != 'true'">
+    <PropertyGroup>
+      <NexusDir>$(IntermediateOutputPath)nexus</NexusDir>
+    </PropertyGroup>
+    <RemoveDir Directories="$(NexusDir)" />
+    <MakeDir Directories="bin/Publish" />
+    <Copy SourceFiles="$(TargetPath);LICENSE;CHANGELOG.md" DestinationFolder="$(NexusDir)/$(TargetName)" />
+    <Copy SourceFiles="Docs/README.player.md" DestinationFiles="$(NexusDir)/$(TargetName)/README.md" />
+    <ZipDirectory SourceDirectory="$(NexusDir)" DestinationFile="bin/Publish/$(TargetName)-$(Version)-NexusMods.zip" Overwrite="True" />
   </Target>
 </Project>

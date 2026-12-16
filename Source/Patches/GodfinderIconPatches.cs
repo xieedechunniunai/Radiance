@@ -11,25 +11,22 @@ internal static class GodfinderIconPatches
 {
     [HarmonyPrefix]
     [HarmonyPatch(typeof(ShowGodfinderIcon), "OnEnter")]
-    private static bool SkipShowGodfinderIcon()
+    private static bool SkipShowGodfinderIcon(ShowGodfinderIcon __instance)
     {
-        if (!Configuration.IsModEnabled)
-        {
-            return true;
-        }
-
-        return !RadianceSceneManager.IsInCustomScene;
+        if (RadianceSceneManager.Challenge?.InRoom != true) return true;
+        // 跳过一代图标显示时也要结束动作，避免阻塞 FINISHED。
+        __instance.Finish();
+        return false;
     }
 
     [HarmonyPrefix]
     [HarmonyPatch(typeof(GodfinderIcon), "Show")]
-    private static bool SkipHideGodfinderIcon()
+    private static bool SkipHideGodfinderIcon(ref System.Collections.IEnumerator __result)
     {
-        if (!Configuration.IsModEnabled)
-        {
-            return true;
-        }
-
-        return !RadianceSceneManager.IsInCustomScene;
+        if (RadianceSceneManager.Challenge?.InRoom != true) return true;
+        __result = SkipDisplay();
+        return false;
     }
+
+    private static System.Collections.IEnumerator SkipDisplay() { yield break; }
 }

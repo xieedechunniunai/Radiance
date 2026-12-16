@@ -33,9 +33,12 @@ internal static class Configuration
     // UI: config panel toggle key
     public static ConfigEntry<string> ConfigPanelKey { get; private set; } = null!;
 
-    public static bool IsModEnabled => IsInitialized && EnableMod.Value;
-    public static bool IsImmortalLightEnabled => IsModEnabled && EnableImmortalLight.Value;
-    public static bool IsVanillaRadianceFixEnabled => IsModEnabled && EnableVanillaRadianceFix.Value;
+    internal static bool AllowEntry => IsInitialized && EnableMod.Value;
+    public static bool IsModEnabled => Managers.RadianceSceneManager.Challenge != null || AllowEntry;
+    public static bool IsImmortalLightEnabled => Managers.RadianceSceneManager.Challenge?.ImmortalLight
+        ?? (AllowEntry && EnableImmortalLight.Value);
+    public static bool IsVanillaRadianceFixEnabled => Managers.RadianceSceneManager.Challenge?.VanillaFix
+        ?? (AllowEntry && EnableVanillaRadianceFix.Value);
     public static bool IsShaderCompatEnabled => IsModEnabled && EnableShaderCompatFix.Value;
     public static bool IsCollectionNamespaceEnabled => IsModEnabled && EnableCollectionNamespace.Value;
     public static bool IsCompatDiagnosticsEnabled => IsModEnabled && EnableCompatDiagnostics.Value;
@@ -51,7 +54,7 @@ internal static class Configuration
             "General",
             "EnableMod",
             true,
-            "[EN] Master switch: enable or disable the entire Radiance mod.\n[中] 模组总开关：启用或禁用整个 Radiance 模组。"
+            "[EN] Enable the entrance. Combat settings apply to the next challenge.\n[中] 控制挑战入口。战斗中调整选项将于下次挑战生效。"
         );
 
         EnableImmortalLight = config.Bind(

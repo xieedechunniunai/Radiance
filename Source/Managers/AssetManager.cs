@@ -22,13 +22,10 @@ internal sealed class AssetManager : MonoBehaviour
 
     public bool IsBundleLoaded => _bundle != null;
 
-    public bool IsPreloaded => _isPreloaded;
+    public bool IsPreloaded => _bundle != null && !string.IsNullOrEmpty(_scenePathInBundle);
 
-    private byte[]? _bundleBytes;
     private AssetBundle? _bundle;
     private string? _scenePathInBundle;
-
-    private bool _isPreloaded;
     private bool _isPreloading;
 
     private void Awake()
@@ -41,88 +38,50 @@ internal sealed class AssetManager : MonoBehaviour
     /// </summary>
     public IEnumerator PreloadAllAssets()
     {
-        if (_isPreloaded || _isPreloading)
-        {
-            while (_isPreloading)
-                yield return null;
-            yield break;
-        }
-
+        if (IsPreloaded || _isPreloading) yield break;
         _isPreloading = true;
-
-        yield return EnsureBundleLoadedAsync();
-        _isPreloaded = true;
-        _isPreloading = false;
-
-        Log.Info("[AssetManager] 预加载完成");
+        try
+        {
+            if (_bundle == null)
+            {
+                var request = BeginBundleLoad();
+                if (request == null) yield break;
+                yield return request;
+                _bundle = request.assetBundle;
+            }
+            if (_bundle != null) ResolveScenePath();
+            if (!IsPreloaded) Log.Error("[AssetManager] GG_Radiance 预加载失败。");
+        }
+        finally { _isPreloading = false; }
     }
 
-    /// <summary>
-    /// 加载 GG_Radiance 场景（Single 模式）
-    /// </summary>
+    private static AssetBundleCreateRequest? BeginBundleLoad()
+    {
+        try
+        {
+            // 字节数组只在加载时使用。常驻管理器只需持有 Unity 的 AssetBundle。
+            var bytes = GetEmbeddedBundleBytes();
+            return bytes == null ? null : AssetBundle.LoadFromMemoryAsync(bytes);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"[AssetManager] 无法加载内嵌资源。{ex}");
+            return null;
+        }
+    }
+
     public IEnumerator LoadRadianceSceneSingleAsync()
     {
-        yield return EnsureBundleLoadedAsync();
+        if (!IsPreloaded && !_isPreloading) StartCoroutine(PreloadAllAssets());
+        float deadline = Time.realtimeSinceStartup + 20f;
+        while (_isPreloading && Time.realtimeSinceStartup < deadline) yield return null;
+        if (!IsPreloaded || RadianceSceneManager.Challenge?.IsCurrentPlayer != true) yield break;
 
-        if (string.IsNullOrEmpty(_scenePathInBundle))
-        {
-            Log.Error("[AssetManager] scenePath 为空，无法加载 GG_Radiance 场景");
-            yield break;
-        }
-
-        Log.Info($"[AssetManager] 加载场景（Single）：{_scenePathInBundle}");
-        var op = SceneManager.LoadSceneAsync(_scenePathInBundle, LoadSceneMode.Single);
-        if (op == null)
-        {
-            Log.Error("[AssetManager] SceneManager.LoadSceneAsync 返回 null");
-            yield break;
-        }
-
-        yield return op;
-    }
-
-    /// <summary>
-    /// 卸载 AssetBundle 并释放资源
-    /// </summary>
-    public void UnloadBundleKeepLoadedAssets()
-    {
-        if (_bundle == null)
-            return;
-
-        _bundle.Unload(unloadAllLoadedObjects: false);
-        Resources.UnloadUnusedAssets();
-        _bundle = null;
-    }
-
-    private IEnumerator EnsureBundleLoadedAsync()
-    {
-        if (_bundle != null)
-        {
-            if (string.IsNullOrEmpty(_scenePathInBundle))
-            {
-                ResolveScenePath();
-            }
-            yield break;
-        }
-
-        _bundleBytes ??= GetEmbeddedBundleBytes();
-        if (_bundleBytes == null)
-        {
-            Log.Error("[AssetManager] 无法获取嵌入的 radiance.bundle 字节数据");
-            yield break;
-        }
-
-        var req = AssetBundle.LoadFromMemoryAsync(_bundleBytes);
-        yield return req;
-
-        _bundle = req.assetBundle;
-        if (_bundle == null)
-        {
-            Log.Error("[AssetManager] AssetBundle.LoadFromMemoryAsync 失败");
-            yield break;
-        }
-
-        ResolveScenePath();
+        // Unity 开始场景激活后无法安全取消，只有预加载等待可以超时回退。
+        AsyncOperation? op = null;
+        try { op = SceneManager.LoadSceneAsync(_scenePathInBundle, LoadSceneMode.Single); }
+        catch (Exception ex) { Log.Error($"[AssetManager] 打开挑战场景失败。{ex}"); }
+        if (op != null) yield return op;
     }
 
     private void ResolveScenePath()
@@ -139,16 +98,13 @@ internal sealed class AssetManager : MonoBehaviour
             return;
         }
 
-        _scenePathInBundle =
-            scenePaths.FirstOrDefault(p =>
-                p.IndexOf("gg_radiance", StringComparison.OrdinalIgnoreCase) >= 0
-            ) ?? scenePaths[0];
-
+        _scenePathInBundle = scenePaths.FirstOrDefault(p => string.Equals(
+            Path.GetFileNameWithoutExtension(p), RadianceChallenge.Room, StringComparison.OrdinalIgnoreCase));
         Log.Info($"[AssetManager] ScenePaths: {string.Join(", ", scenePaths)}");
         Log.Info($"[AssetManager] 选用 scenePath: {_scenePathInBundle}");
     }
 
-    private byte[]? GetEmbeddedBundleBytes()
+    private static byte[]? GetEmbeddedBundleBytes()
     {
         try
         {
@@ -180,10 +136,15 @@ internal sealed class AssetManager : MonoBehaviour
             }
 
             using (stream)
-            using (var ms = new MemoryStream())
             {
-                stream.CopyTo(ms);
-                return ms.ToArray();
+                var bytes = new byte[checked((int)stream.Length)];
+                for (int offset = 0; offset < bytes.Length;)
+                {
+                    int count = stream.Read(bytes, offset, bytes.Length - offset);
+                    if (count == 0) throw new EndOfStreamException();
+                    offset += count;
+                }
+                return bytes;
             }
         }
         catch (Exception e)
@@ -201,6 +162,6 @@ internal sealed class AssetManager : MonoBehaviour
             _bundle = null;
         }
 
-        _bundleBytes = null;
+        _scenePathInBundle = null;
     }
 }

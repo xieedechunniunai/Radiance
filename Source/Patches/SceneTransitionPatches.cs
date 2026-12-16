@@ -14,6 +14,16 @@ namespace Radiance.Patches;
 [HarmonyPatch]
 internal static class SceneTransitionPatches
 {
+    // 这是独立挑战。BossSceneController.Awake 早于 activeSceneChanged，要用来访对象所属场景判断。
+    // 不触发原版连战续读，也不动其他房间或玩家的连战数据。
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(BossSequenceController), nameof(BossSequenceController.CheckLoadSequence))]
+    private static bool ShouldLoadSequence(UnityEngine.MonoBehaviour __0)
+    {
+        return RadianceSceneManager.Challenge == null || __0 == null ||
+               __0 is not BossSceneController || __0.gameObject.scene.name != RadianceChallenge.Room;
+    }
+
     /// <summary>
     /// Prefix 拦截 GameManager.BeginSceneTransition
     /// </summary>
@@ -25,26 +35,14 @@ internal static class SceneTransitionPatches
     [HarmonyPatch(typeof(GameManager), "BeginSceneTransition")]
     private static bool InterceptSceneTransition(GameManager.SceneLoadInfo info)
     {
-        if (!Configuration.IsModEnabled)
+        // 即使在开门途中关闭模组，也不能把未登记在 Addressables 的目标交给原版加载。
+        if (info.SceneName == RadianceChallenge.Room)
         {
-            return true;
-        }
-
-        // === 入场拦截 ===
-        // TransitionPoint.DoSceneTransition 调用 BeginSceneTransition 时，
-        // IsInCustomScene 尚未设置（在 OnSceneChanged 中才激活），
-        // 此时 SceneName == "GG_Radiance" 表示从 Belltown 的 TransitionPoint 触发进入
-        if (!RadianceSceneManager.IsInCustomScene && info.SceneName == "GG_Radiance")
-        {
-            var rsm = RadianceSceneManager.Instance;
-            if (rsm != null)
-            {
-                Log.Info(
-                    "[SceneTransitionPatch] 拦截 TransitionPoint 入场: GG_Radiance，转为 AssetBundle 加载"
-                );
-                rsm.EnterViaTransitionPoint();
-                return false; // 阻止原版 BeginSceneTransition
-            }
+            var manager = RadianceSceneManager.Instance;
+            // 同名外部场景不归我们接管。原版门在调用本方法前已触发 OnDoorEnter。
+            if (manager == null || RadianceSceneManager.Challenge == null) return true;
+            if (!RadianceSceneManager.IsInCustomScene) manager.EnterViaTransitionPoint();
+            return false;
         }
 
         // === 出场清理 ===

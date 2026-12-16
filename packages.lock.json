@@ -24,12 +24,6 @@
         "resolved": "2.0.1",
         "contentHash": "UDVQtYOGU1v+xkYIRubm4zSIRtCW42kWgJ3sXIbqYSD1qSseH9gU44+zQMNRCy3BYXITtwWE3RqoyJdWUjDASA=="
       },
-      "Harmonize": {
-        "type": "Direct",
-        "requested": "[1.0.3, )",
-        "resolved": "1.0.3",
-        "contentHash": "jkcOJdYmQrFAwIanmaRiRhYdJnsjtczrzOdwcUU67mbx23e/cHZRErryfdWvASGjXQtDYfjEWNfxHml4DtkDVA=="
-      },
       "HarmonyX": {
         "type": "Direct",
         "requested": "[2.9.0, )",
@@ -48,15 +42,15 @@
       },
       "Silksong.GameLibs": {
         "type": "Direct",
-        "requested": "[*-*, )",
-        "resolved": "1.2.0-silksong1.0.29315",
-        "contentHash": "MwcUC0FMUn7aCwYHWgQegOBxNGgNBDie9nfg0GeodqbnfrHOjUZ06sZjq+0Iiz9/WBL8yd511YZujFS91FgVMw=="
+        "requested": "[1.2.0-silksong1.0.30000, )",
+        "resolved": "1.2.0-silksong1.0.30000",
+        "contentHash": "2JPRsmFO5dBwLeIHA3kLlEYtu4BQ0Swdp3E4+J35IQGEujW3npMPot83BvY9wd3N7/Ycy2IfWilWC7fx6Sa3bg=="
       },
       "UnityEngine.Modules": {
         "type": "Direct",
-        "requested": "[6000.0.50, )",
-        "resolved": "6000.0.50",
-        "contentHash": "hEFz1r4NGzeYXPY2yPh+/btcnwVB6EnEeRjDMCVNi19PD7VvRMvJeu46x1dNH9jYkT0B/ZXuyMBYiuI7YlRnKw=="
+        "requested": "[6000.0.61, )",
+        "resolved": "6000.0.61",
+        "contentHash": "+F5WvEBlcGPOvrDVLhMa/7QI0YK3Xv4epxPWVWuHoBTyqjekloDqSNp8029OaZk7iEdq3ZI9Uf72Ixl7yRfoIw=="
       },
       "BepInEx.BaseLib": {
         "type": "Transitive",

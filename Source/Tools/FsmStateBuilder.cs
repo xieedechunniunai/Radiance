@@ -199,8 +199,8 @@ public static class FsmStateBuilder
         return new FsmTransition
         {
             FsmEvent = FsmEvent.Finished,
-            toState = targetState.Name,
-            toFsmState = targetState
+            ToState = targetState.Name,
+            ToFsmState = targetState
         };
     }
 
@@ -215,8 +215,8 @@ public static class FsmStateBuilder
         return new FsmTransition
         {
             FsmEvent = fsmEvent,
-            toState = targetState.Name,
-            toFsmState = targetState
+            ToState = targetState.Name,
+            ToFsmState = targetState
         };
     }
 
@@ -231,7 +231,7 @@ public static class FsmStateBuilder
     }
 
     /// <summary>
-    /// 强制修改转换：同时设置 toState 和 toFsmState，确保 PlayMaker 正确跳转。
+    /// 强制修改转换：同时设置 ToState 和 ToFsmState，确保 PlayMaker 正确跳转。
     /// 直接查找目标状态并设置引用，不依赖字符串匹配。
     /// </summary>
     /// <param name="pmFsm">FSM 实例</param>
@@ -255,8 +255,8 @@ public static class FsmStateBuilder
                 continue;
             }
 
-            t.toState = targetState.Name;
-            t.toFsmState = targetState;
+            t.ToState = targetState.Name;
+            t.ToFsmState = targetState;
             return 1;
         }
 

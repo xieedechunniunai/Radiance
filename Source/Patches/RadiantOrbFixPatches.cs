@@ -18,7 +18,7 @@ internal static class RadiantOrbFixPatches
     [HarmonyPatch(typeof(SpawnObjectFromGlobalPool), nameof(SpawnObjectFromGlobalPool.OnEnter))]
     private static void OnRadiantOrbSpawned(SpawnObjectFromGlobalPool __instance)
     {
-        if (!Configuration.IsVanillaRadianceFixEnabled)
+        if (Managers.RadianceSceneManager.Challenge?.InRoom != true || !Configuration.IsVanillaRadianceFixEnabled)
             return;
 
         var spawned = __instance.storeObject?.Value;

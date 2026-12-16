@@ -16,6 +16,7 @@ public partial class RadiancePlugin : BaseUnityPlugin
 
     private Harmony? _harmony;
     private GameObject? _radianceManager;
+    private bool _refreshEntrance;
 
     private void Awake()
     {
@@ -34,22 +35,24 @@ public partial class RadiancePlugin : BaseUnityPlugin
         Log.Info("Harmony patches applied");
 
         Configuration.EnableMod.SettingChanged += OnRuntimeFeatureSettingChanged;
-        Configuration.EnableImmortalLight.SettingChanged += OnRuntimeFeatureSettingChanged;
-        Configuration.EnableVanillaRadianceFix.SettingChanged += OnRuntimeFeatureSettingChanged;
 
         SceneManager.activeSceneChanged += OnSceneChange;
 
         Log.InfoAlways($"Plugin {Name} ({Id}) has loaded!");
     }
 
-    private void OnRuntimeFeatureSettingChanged(object sender, EventArgs e)
+    private void OnRuntimeFeatureSettingChanged(object sender, EventArgs e) => _refreshEntrance = true;
+
+    private void LateUpdate()
     {
-        RadiancePatches.RefreshFeatureBehavioursInScene();
+        if (!_refreshEntrance) return;
+        _refreshEntrance = false;
+        RadianceSceneManager.Instance?.RefreshEntrance();
     }
 
     private void OnSceneChange(Scene oldScene, Scene newScene)
     {
-        if (oldScene.name == "Menu_Title")
+        if (oldScene.name == "Menu_Title" || (newScene.name == "Belltown" && _radianceManager == null))
         {
             CreateManager();
         }
@@ -69,7 +72,8 @@ public partial class RadiancePlugin : BaseUnityPlugin
 
             Log.Info("Created persistent RadianceManager");
 
-            StartCoroutine(assetManager.PreloadAllAssets());
+            assetManager.StartCoroutine(assetManager.PreloadAllAssets());
+            RadianceSceneManager.Instance?.RefreshEntrance();
         }
         else
         {
@@ -82,11 +86,12 @@ public partial class RadiancePlugin : BaseUnityPlugin
         if (Configuration.IsInitialized)
         {
             Configuration.EnableMod.SettingChanged -= OnRuntimeFeatureSettingChanged;
-            Configuration.EnableImmortalLight.SettingChanged -= OnRuntimeFeatureSettingChanged;
-            Configuration.EnableVanillaRadianceFix.SettingChanged -= OnRuntimeFeatureSettingChanged;
         }
 
         SceneManager.activeSceneChanged -= OnSceneChange;
+        if (_radianceManager != null) Destroy(_radianceManager);
+        _harmony?.UnpatchSelf();
+        Instance = null;
     }
 }
 

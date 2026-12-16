@@ -1,3 +1,4 @@
+using Radiance.Managers;
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
@@ -46,11 +47,8 @@ internal static class RadiancePatches
     [HarmonyPatch(typeof(PlayMakerFSM), "Start")]
     private static void MountRadianceBehaviours(PlayMakerFSM __instance)
     {
-        if (!Configuration.IsModEnabled)
-            return;
-
-        if (__instance == null)
-            return;
+        if (RadianceSceneManager.Challenge == null || __instance == null ||
+            __instance.gameObject.scene.name != RadianceChallenge.Room) return;
 
         // 匹配目标 GameObject
         if (__instance.gameObject.name != TargetGameObjectName)
@@ -80,8 +78,11 @@ internal static class RadiancePatches
     /// </summary>
     private static void HandleControlFsm(PlayMakerFSM fsm)
     {
-        SyncImmortalLightBehaviour(fsm);
-        SyncVanillaRadianceFixBehaviour(fsm);
+        // 只在该 Boss 的 Control 首次启动时安装。销毁组件并不能撤回 FSM 动作。
+        if (Configuration.IsImmortalLightEnabled)
+            MountBehaviour<RadianceImmortalLightBehavior>(fsm, b => b.Initialize(fsm));
+        if (Configuration.IsVanillaRadianceFixEnabled)
+            MountBehaviour<RadianceVanillaFixBehavior>(fsm, b => b.Initialize(fsm));
 
         // 挂载返回行为组件
         MountBehaviour<RadianceReturnOnDialogueBehavior>(fsm, b => b.Initialize(fsm));
@@ -113,78 +114,6 @@ internal static class RadiancePatches
 
         initializer?.Invoke(component);
         return component;
-    }
-
-    private static void UnmountBehaviour<T>(PlayMakerFSM fsm) where T : UnityEngine.MonoBehaviour
-    {
-        var component = fsm.gameObject.GetComponent<T>();
-        if (component == null)
-        {
-            return;
-        }
-
-        UnityEngine.Object.Destroy(component);
-        Log.Info($"[RadiancePatch] 已卸载 {typeof(T).Name} 组件");
-    }
-
-    private static void SyncImmortalLightBehaviour(PlayMakerFSM fsm)
-    {
-        if (Configuration.IsImmortalLightEnabled)
-        {
-            MountBehaviour<RadianceImmortalLightBehavior>(fsm, b => b.Initialize(fsm));
-            return;
-        }
-
-        UnmountBehaviour<RadianceImmortalLightBehavior>(fsm);
-    }
-
-    /// <summary>
-    /// “修复原版辐光”配置项对应的占位 Behavior 挂载逻辑。
-    /// </summary>
-    private static void SyncVanillaRadianceFixBehaviour(PlayMakerFSM fsm)
-    {
-        if (Configuration.IsModEnabled && Configuration.EnableVanillaRadianceFix.Value)
-        {
-            MountBehaviour<RadianceVanillaFixBehavior>(fsm, b => b.Initialize(fsm));
-            return;
-        }
-
-        UnmountBehaviour<RadianceVanillaFixBehavior>(fsm);
-    }
-
-    /// <summary>
-    /// 根据当前配置刷新场景内 Absolute Radiance/Control 的功能行为挂载状态。
-    /// </summary>
-    public static void RefreshFeatureBehavioursInScene()
-    {
-        var fsms = UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None
-        );
-
-        foreach (var fsm in fsms)
-        {
-            if (fsm == null)
-            {
-                continue;
-            }
-
-            if (fsm.gameObject.name != TargetGameObjectName || fsm.FsmName != TargetControlFsmName)
-            {
-                continue;
-            }
-
-            SyncImmortalLightBehaviour(fsm);
-            SyncVanillaRadianceFixBehaviour(fsm);
-        }
-    }
-
-    /// <summary>
-    /// 向后兼容：保留旧方法名，内部统一走功能刷新入口。
-    /// </summary>
-    public static void RefreshImmortalLightBehavioursInScene()
-    {
-        RefreshFeatureBehavioursInScene();
     }
 
     /// <summary>

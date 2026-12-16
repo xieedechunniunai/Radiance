@@ -9,7 +9,7 @@ From this new entrance, you can challenge **Radiance**.
 All in-mod visual/audio/gameplay assets are sourced from **Hollow Knight**.
 
 ### Features
-- Adds a new BellTown transition point/room entrance for the Radiance challenge.
+- Look for the **Challenge** prompt in the upper left of Belltown. Interact to enter the fight.
 - Loads the `GG_Radiance` scene from an embedded AssetBundle.
 - Handles return flow back to the original scene after challenge completion/exit.
 - Applies runtime compatibility fixes for PlayMaker FSM and scene transition behavior.
@@ -31,8 +31,10 @@ All in-mod visual/audio/gameplay assets are sourced from **Hollow Knight**.
 - `Source/Behaviours/Common/RadianceReturnOnDialogueBehavior.cs`
   - Hooks Radiance FSM dialogue state and triggers return to the original scene safely.
 
+Press **F6** to configure the challenge. Combat changes take effect on the next entry. Death ends the challenge via the game’s nonlethal memory respawn. The original respawn point is preserved.
+
 ### Dependencies
-- `BepInEx-BepInExPack_Silksong` (`5.4.2304`)
+- `silksong_modding-BepInExPack_Silksong` (`1.0.3`)
 
 ### Credits
 - Asset sources: **Hollow Knight (HK1)**.
@@ -51,7 +53,7 @@ This project is licensed under the **MIT License**. See `LICENSE` for details.
 模组内使用到的视觉、音频与玩法资源均来自 **《空洞骑士》一代**。
 
 ### 功能说明
-- 在 BellTown 新增用于挑战 Radiance 的传送点/房间入口。
+- 在钟心镇左上角找到 **挑战** 提示，按交互键即可进入辐光战。
 - 通过内嵌 AssetBundle 加载 `GG_Radiance` 场景。
 - 挑战结束或退出后，自动返回原场景并恢复状态。
 - 在运行时补丁中处理 PlayMaker FSM 与场景切换兼容问题。
@@ -73,8 +75,22 @@ This project is licensed under the **MIT License**. See `LICENSE` for details.
 - `Source/Behaviours/Common/RadianceReturnOnDialogueBehavior.cs`
   - 挂接 Radiance FSM 对话状态，安全触发返回原场景。
 
+按 **F6** 打开配置。挑战中更改总开关、永恒之光或原版修复，会在离场后生效。死亡会结束挑战，按原版记忆流程在原有复活点复活。
+
+### 重导出场景时恢复碰撞音效
+
+资产包内的 9 个音源已按一代 1.5.78.11833 恢复。正常编译和游玩只使用项目内的资产包。
+若重新导出场景后预制体的音频引用再次丢失，可在安装 UnityPy 1.25.4 的开发环境运行以下命令。
+
+~~~powershell
+python Tools/restore_radiance_audio.py Asset/radiance.bundle "<空洞骑士目录>/hollow_knight_Data" restored.bundle
+~~~
+
+脚本只读取本地一代数据，另存修复结果。核对后再替换项目中的 `Asset/radiance.bundle`。
+保留 `Block Hit v2` 的自动播放和原有音调变化。两个同名的 `Audio Player Actor` 中，只有独立的转场播放器绑定 `gg_transition_out`，带 `PlayAudioAndRecycle` 的通用播放器仍由状态机传入声音。
+
 ### 依赖
-- `BepInEx-BepInExPack_Silksong`（`5.4.2304`）
+- `silksong_modding-BepInExPack_Silksong`（`1.0.3`）
 
 ### 致谢
 - 资源来源：**《空洞骑士》一代（HK1）**。

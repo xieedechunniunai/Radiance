@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using Radiance.Managers;
 using HarmonyLib;
 using HutongGames.PlayMaker;
 using Radiance.Tools;
@@ -11,6 +13,9 @@ namespace Radiance.Patches;
 [HarmonyPatch]
 internal static class FsmFixPatches
 {
+    // 对象池反复启用同一个 FSM 时，无需重跑所有 Action 的预处理。弱键不保留已卸载场景。
+    private static readonly ConditionalWeakTable<Fsm, object> Prepared = new();
+
     /// <summary>
     /// 修复初始禁用的 GameObject 激活后 FSM 事件处理组件缺失的问题
     /// 原因：物体禁用时预处理，某些 Action 的 OnPreprocess 无法正确初始化
@@ -19,16 +24,14 @@ internal static class FsmFixPatches
     [HarmonyPatch(typeof(PlayMakerFSM), "OnEnable")]
     private static void FixFsmEventHandlersOnEnable(PlayMakerFSM __instance)
     {
-        if (!Configuration.IsModEnabled)
-            return;
-
-        if (__instance == null)
-            return;
+        // OnEnable 可能早于 activeSceneChanged，检查对象所属场景。
+        if (RadianceSceneManager.Challenge == null || __instance == null ||
+            __instance.gameObject.scene.name != RadianceChallenge.Room) return;
 
         try
         {
             var fsm = __instance.Fsm;
-            if (fsm == null || fsm.States == null)
+            if (fsm == null || fsm.States == null || Prepared.TryGetValue(fsm, out _))
                 return;
 
             foreach (var state in fsm.States)
@@ -53,6 +56,7 @@ internal static class FsmFixPatches
             }
 
             __instance.AddEventHandlerComponents();
+            Prepared.Add(fsm, new object());
         }
         catch (System.Exception ex)
         {

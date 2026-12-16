@@ -98,7 +98,7 @@ public static class FsmAnalyzer
         sb.AppendLine($"\n--- 全局转换 ({globalTransitions.Length}个) ---");
         foreach (var gt in globalTransitions)
         {
-            sb.AppendLine($"  {gt.FsmEvent?.Name} -> {gt.toState}");
+            sb.AppendLine($"  {gt.FsmEvent?.Name} -> {gt.ToState}");
         }
 
         // 各状态详细信息
@@ -116,7 +116,7 @@ public static class FsmAnalyzer
             {
                 foreach (var tr in state.Transitions)
                 {
-                    sb.AppendLine($"    {tr.FsmEvent?.Name ?? "(null)"} -> {tr.toState}");
+                    sb.AppendLine($"    {tr.FsmEvent?.Name ?? "(null)"} -> {tr.ToState}");
                 }
             }
             else

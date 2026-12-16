@@ -236,7 +236,7 @@ public class RadianceImmortalLightBehavior : MonoBehaviour
         {
             if (transition?.FsmEvent?.Name == eventName)
             {
-                yield return transition.toState ?? string.Empty;
+                yield return transition.ToState ?? string.Empty;
             }
         }
     }
@@ -860,7 +860,9 @@ public class RadianceImmortalLightBehavior : MonoBehaviour
                 }
             }
         );
-        changed += TryRemoveActionAtIndex(_attackCommandsFsm, "EB 2", 6);
+        // EB 1 已统一发出 ANTIC。不能按位置误删后续的 FIRE 或 END。
+        if (GetAction(_attackCommandsFsm, "EB 2", 6) is SendEventByName { sendEvent.Value: "ANTIC" })
+            changed += TryRemoveActionAtIndex(_attackCommandsFsm, "EB 2", 6);
 
         changed += TryInsertCustomAction(
             _attackCommandsFsm,
@@ -875,7 +877,9 @@ public class RadianceImmortalLightBehavior : MonoBehaviour
                 }
             }
         );
-        changed += TryRemoveActionAtIndex(_attackCommandsFsm, "EB 3", 6);
+        // EB 1 已统一发出 ANTIC。不能按位置误删后续的 FIRE 或 END。
+        if (GetAction(_attackCommandsFsm, "EB 3", 6) is SendEventByName { sendEvent.Value: "ANTIC" })
+            changed += TryRemoveActionAtIndex(_attackCommandsFsm, "EB 3", 6);
         return changed;
     }
 
@@ -2596,8 +2600,10 @@ public class RadianceImmortalLightBehavior : MonoBehaviour
         changed += TrySetSendEventDelay(_attackCommandsFsm, "EB 2", 9, 0.8f);
         changed += TrySetSendEventDelay(_attackCommandsFsm, "EB 3", 8, 0.5f);
         changed += TrySetSendEventDelay(_attackCommandsFsm, "EB 3", 9, 0.8f);
-        changed += TryRemoveActionAtIndex(_attackCommandsFsm, "EB 2", 6);
-        changed += TryRemoveActionAtIndex(_attackCommandsFsm, "EB 3", 6);
+        if (GetAction(_attackCommandsFsm, "EB 2", 6) is SetRotation)
+            changed += TryRemoveActionAtIndex(_attackCommandsFsm, "EB 2", 6);
+        if (GetAction(_attackCommandsFsm, "EB 3", 6) is SetRotation)
+            changed += TryRemoveActionAtIndex(_attackCommandsFsm, "EB 3", 6);
 
         if (changed > 0)
         {

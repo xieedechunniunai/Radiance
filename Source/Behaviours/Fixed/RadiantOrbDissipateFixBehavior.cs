@@ -1,50 +1,51 @@
 using HutongGames.PlayMaker;
+using HutongGames.PlayMaker.Actions;
 using UnityEngine;
 
 namespace Radiance.Behaviours.Fixed;
 
 /// <summary>
-/// 修复 Radiant Orb 在空中自然消散后仍保留碰撞箱并伤害玩家的原版 bug。
-/// 当 Orb Control FSM 进入 Dissipate 状态时，禁用该 Orb 上所有 DamageHero 组件。
-/// 仅在 Configuration.EnableVanillaRadianceFix 开启时由 SpawnObjectFromGlobalPool 补丁挂载。
+/// 修复 Radiant Orb 在 Dissipate 状态下仍将伤害设为 2 的原版问题。
+/// 直接将 Orb Control FSM 中 Dissipate 状态的 SetDamageHeroAmount 改为 0，
+/// 保留原 FSM 的其余伤害切换逻辑，避免对象池复用时出现状态残留。
 /// </summary>
 public sealed class RadiantOrbDissipateFixBehavior : MonoBehaviour
 {
     private const string OrbControlFsmName = "Orb Control";
     private const string DissipateStateName = "Dissipate";
+    private const int FixedDissipateDamage = 0;
 
-    private PlayMakerFSM? _orbControlFsm;
-    private bool _hasDisabledDamage;
+    private bool _hasAppliedFix;
+
+    private void Awake()
+    {
+        TryApplyFix();
+    }
 
     private void OnEnable()
     {
-        _hasDisabledDamage = false;
-        enabled = true; // 从池中复用 Orb 时恢复监听
+        TryApplyFix();
     }
 
-    private void Start()
+    private void TryApplyFix()
     {
-        _orbControlFsm = PlayMakerFSM.FindFsmOnGameObject(gameObject, OrbControlFsmName);
-    }
-
-    private void Update()
-    {
-        if (_hasDisabledDamage || _orbControlFsm == null)
+        if (_hasAppliedFix)
             return;
 
-        if (_orbControlFsm.ActiveStateName != DissipateStateName)
+        var orbControlFsm = PlayMakerFSM.FindFsmOnGameObject(gameObject, OrbControlFsmName);
+        var dissipateState = orbControlFsm?.Fsm?.GetState(DissipateStateName);
+        if (dissipateState?.Actions == null)
             return;
 
-        DisableAllDamageHero();
-        _hasDisabledDamage = true;
-        enabled = false; // 停止 Update 调用，Orb 回池后 OnEnable 会重新启用
-    }
-
-    private void DisableAllDamageHero()
-    {
-        foreach (var dh in GetComponentsInChildren<DamageHero>(includeInactive: true))
+        foreach (var action in dissipateState.Actions)
         {
-            dh.enabled = false;
+            if (action is not SetDamageHeroAmount setDamageHeroAmount)
+                continue;
+
+            setDamageHeroAmount.damageDealt ??= new FsmInt();
+            setDamageHeroAmount.damageDealt.Value = FixedDissipateDamage;
+            _hasAppliedFix = true;
+            return;
         }
     }
 }

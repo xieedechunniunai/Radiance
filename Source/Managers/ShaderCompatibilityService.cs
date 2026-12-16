@@ -48,7 +48,7 @@ internal static class ShaderCompatibilityService
         BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
     private static readonly FieldInfo? Tk2dCachedRendererField =
-        typeof(tk2dSprite).GetField("_cachedRenderer", FieldFlags);
+        typeof(tk2dBaseSprite).GetField("_cachedRenderer", FieldFlags);
 
     private static readonly HashSet<int> ProcessedMaterialIds = new();
     private static readonly Dictionary<string, Shader> SupportedShadersByExactName = new(StringComparer.OrdinalIgnoreCase);

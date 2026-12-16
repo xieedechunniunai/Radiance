@@ -24,13 +24,13 @@ internal sealed class ConfigUI : MonoBehaviour
 
         { "enable_mod_cn", "模组总开关" },
         { "enable_mod_en", "Enable Mod" },
-        { "enable_mod_desc_cn", "启用或禁用整个 Radiance 模组" },
-        { "enable_mod_desc_en", "Enable or disable the entire Radiance mod" },
+        { "enable_mod_desc_cn", "控制挑战入口。战斗设置下次挑战生效" },
+        { "enable_mod_desc_en", "Combat changes apply on the next entry" },
 
         { "enable_immortal_cn", "启用永恒之光" },
         { "enable_immortal_en", "Enable ImmortalLight" },
-        { "enable_immortal_desc_cn", "一个强大的辐光mod" },
-        { "enable_immortal_desc_en", "A powerful Radiance mod" },
+        { "enable_immortal_desc_cn", "下次进入时挑战永恒之光" },
+        { "enable_immortal_desc_en", "Challenge Immortal Light on next entry" },
 
         { "enable_vanilla_fix_cn", "修复原版辐光" },
         { "enable_vanilla_fix_en", "Fix Vanilla Radiance" },
